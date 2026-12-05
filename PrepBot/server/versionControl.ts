@@ -23,9 +23,12 @@ import { MODEL } from "./services/openai";
 export const VERSION = "1.0";
 
 // Prompt logic version — bump if structurePrompt.ts, intentPrompt.ts,
-// or the manipulation prompts in manipulateEvaluation.ts change in any
+// or the manipulation prompt in manipulateEvaluation.ts change in any
 // way that could affect what a participant sees.
-export const PROMPT_VERSION = "1.0";
+//   1.0 -> 1.1: Selective Blindness removed; direction chosen by code
+//               (coin flip for "Partially Satisfied"); 3 retries;
+//               borderline fallback; prompt reordered and shortened.
+export const PROMPT_VERSION = "1.1";
 
 // Rubric definition version — bump if structureRubric.ts or
 // intentRubric.ts change (criteria added/removed/redefined).
@@ -35,11 +38,12 @@ export const RUBRIC_VERSION = "1.0";
 // change (not for unrelated code changes).
 export const QUESTION_SET_VERSION = "1.0";
 
-
+// Below this AssemblyAI word-confidence score, a word is flagged as
+// "low confidence" and highlighted in the Visible-uncertainty condition.
 export const LOW_CONFIDENCE_WORD_THRESHOLD = 0.92;
 
 // Pulled from openai.ts so there's one place that shows the exact
-// frozen model snapshot in use for this study version.
+// model in use for this study version.
 export const MODEL_VERSION = MODEL;
 
 export const VERSION_CONTROL = {

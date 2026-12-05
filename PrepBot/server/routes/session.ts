@@ -4,6 +4,10 @@ import { supabase } from "../supabaseClient";
 import { assignExperimentVersion } from "../services/evaluation/assignExperimentVersion";
 import { withAssignmentLock } from "../services/evaluation/assignmentLock";
 import { VERSION_CONTROL } from "../versionControl";
+import {
+  getEvaluation,
+  clearEvaluation,
+} from "../services/evaluation/pendingEvaluation";
 
 const router = express.Router();
 
@@ -26,9 +30,6 @@ router.post("/answer", async (req, res) => {
       transcript,
       feedbackA,
       feedbackB,
-      wrongExplanation,
-      uncertainty,
-      errorCondition,
       recordingAttempts,
       confidence,
       lowConfidenceWords,
@@ -71,6 +72,23 @@ router.post("/answer", async (req, res) => {
       });
       return;
     }
+
+    //--------------------------------------------------
+    // Condition + manipulation log come from the SERVER, not the
+    // browser (so participants cannot see or change them).
+    //--------------------------------------------------
+
+    const pending = getEvaluation(userData.sessionId, questionIndex);
+
+    if (!pending) {
+      res.status(409).json({
+        error:
+          "We couldn't save your recording. Please record this answer again.",
+      });
+      return;
+    }
+
+    const { uncertainty, errorCondition, wrongExplanation } = pending;
 
     //--------------------------------------------------
     // Decode audio
@@ -189,6 +207,8 @@ router.post("/answer", async (req, res) => {
       },
 
     });
+
+    clearEvaluation(userData.sessionId, questionIndex);
 
     res.json({
       success: true,
@@ -375,16 +395,10 @@ router.post("/start", async (req, res) => {
       return result;
     });
 
+    // The assignment is NOT sent to the browser (it would reveal the
+    // study conditions in dev tools). It is stored in the database.
     res.json({
-
       success: true,
-
-      experimentVersion:
-        assignment.version,
-
-      wrongnessImplementation:
-        assignment.wrongnessImplementation,
-
     });
 
   } catch (err) {
@@ -437,7 +451,24 @@ router.get("/resume/:sessionId", async (req, res) => {
 
     }
 
-    res.json(session);
+    // Remove everything that reveals the study conditions before the
+    // session goes to the browser.
+    const {
+      experimentVersion,
+      wrongnessImplementation,
+      structureCriteria,
+      intentCriteria,
+      answers,
+      ...visibleSession
+    } = session;
+
+    res.json({
+      ...visibleSession,
+      answers: answers.map(
+        ({ errorCondition, wrongExplanation, ...visibleAnswer }) =>
+          visibleAnswer
+      ),
+    });
 
   } catch {
 
