@@ -88,14 +88,19 @@ const handleDebriefClosed = async () => {
 
   try {
     if (existingSession?.sessionId) {
-      await fetch(`${API_URL}/api/session/delete`, {
+      const res = await fetch(`${API_URL}/api/session/delete`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sessionId: existingSession.sessionId }),
       });
+      if (!res.ok) {
+      toast.error("Something went wrong deleting your data. Please contact the researcher to have your data deleted manually.");
+    }
     }
   } catch (err) {
-    console.error("Delete failed", err);
+    console.error("Quit failed", err);
+    toast.error("Something went wrong deleting your data. Please contact the researcher to have your data deleted manually.");
+    
   }
 
   localStorage.clear();
@@ -135,7 +140,7 @@ const handleDebriefClosed = async () => {
           body: JSON.stringify({ userData }),
         });
 
-        if (!res.ok) throw new Error("Failed to start session");
+        if (!res.ok) throw new Error("We couldn't start your session. Please try again.");
 
         localStorage.setItem("userData", JSON.stringify(userData));
       }
@@ -171,7 +176,7 @@ const handleDebriefClosed = async () => {
         <Box flex={1} sx={{ display: "flex", flexDirection: "column", justifyContent: "center", gap: 3 }}>
           <Typography variant="h2" sx={{ color: "#07466E" }}>PrepBot</Typography>
           <Typography variant="subtitle1" sx={{ fontStyle: "italic" }}>
-            See how AI judges you, clearly
+            See how AI judges you, clearly.
           </Typography>
 
           {!existingSession && (
@@ -200,7 +205,7 @@ const handleDebriefClosed = async () => {
 
               <TextField
                 select
-                label="Language Background"
+                label="English Language Background"
                 value={language}
                 onChange={(e) => setLanguage(e.target.value)}
                 fullWidth

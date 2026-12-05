@@ -25,7 +25,7 @@ import TopBar from "../pages/TopBar";
 
 import CallEndIcon from "@mui/icons-material/CallEnd";
 import StopCircleIcon from "@mui/icons-material/StopCircle";
-import MicIcon from "@mui/icons-material/Mic";
+import MicOffIcon from "@mui/icons-material/MicOff";
 import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
 import FeedbackIcon from "@mui/icons-material/Feedback";
 import toast from "react-hot-toast";
@@ -186,8 +186,8 @@ const InterviewSimulator: React.FC = () => {
           fetch(`${API_URL}/api/session/resume/${parsed.sessionId}`),
         ]);
 
-        if (!qRes.ok) throw new Error("Failed to fetch questions");
-        if (!res.ok) throw new Error("Failed to resume session");
+        if (!qRes.ok) throw new Error("Failed to fetch questions.");
+        if (!res.ok) throw new Error("We couldn't restore your previous session. Please try again with a new session.");
 
         const qData = await qRes.json();
         const data = await res.json();
@@ -247,7 +247,7 @@ const InterviewSimulator: React.FC = () => {
 
       } catch (err: any) {
         console.error("Resume failed:", err);
-        toast.error(err.message || "Failed to restore session");
+        toast.error(err.message || "We couldn't restore your session. Please try again.");
       } finally {
         setIsInitialLoading(false);
       }
@@ -381,7 +381,7 @@ autoStopTimerRef.current = setTimeout(() => {
         return data;
       } catch (err: any) {
         if (err.name === "AbortError") {
-          throw new Error("Request timed out. Please try again.");
+          throw new Error("That took longer than expected. Please try again.");
         }
         throw err;
       } finally {
@@ -618,6 +618,7 @@ autoStopTimerRef.current = setTimeout(() => {
         });
       } catch (err) {
         console.error("Index update failed", err);
+         toast.error("We couldn't save your progress to the next question. Please reload the page.");
       }
 
       setGlobalStage("preparing-questions");
@@ -769,7 +770,7 @@ if (baseRequired.some((v) => !v) || (q9Required && !q9Influence)) {
             body: JSON.stringify({ sessionId: userData.sessionId }),
           });
 
-          if (!res.ok) throw new Error("Failed to complete interview");
+          if (!res.ok) throw new Error("We couldn't finish your interview. Please try again.");
 
           localStorage.removeItem("userData");
 
@@ -778,7 +779,7 @@ if (baseRequired.some((v) => !v) || (q9Required && !q9Influence)) {
 
         } catch (err) {
           console.error(err);
-          toast.error("Failed to finish interview");
+          toast.error("We couldn't finish your interview. Please try again.");
           setGlobalStage(null);
         }
       },
@@ -830,6 +831,7 @@ if (baseRequired.some((v) => !v) || (q9Required && !q9Influence)) {
       }
     } catch (err) {
       console.error(err);
+      toast.error("We couldn't save that you viewed this feedback. Please reload the page.");
     }
   };
 
@@ -1034,7 +1036,7 @@ if (baseRequired.some((v) => !v) || (q9Required && !q9Influence)) {
                       {recording ? (
                         <StopCircleIcon fontSize="small" />
                       ) : (
-                        <MicIcon fontSize="small" />
+                        <MicOffIcon fontSize="small" />
                       )}
                     </IconButton>
                   </span>

@@ -7,6 +7,7 @@ import ContentCopyIcon from "@mui/icons-material/ContentCopyRounded";
 import CheckIcon from "@mui/icons-material/CheckRounded";
 import AIBackdrop from "./AIBackdrop";
 import DebriefDialog from "./DebriefDialog";
+import { toast } from "react-hot-toast";
 
 const API_URL = import.meta.env.VITE_API_URL || "https://prepbot-server.onrender.com";
 
@@ -63,19 +64,23 @@ const TopBar: React.FC<TopBarProps> = ({ color = "#07466E" }) => {
         const parsed = JSON.parse(storedUser);
 
         if (parsed?.sessionId) {
-          await fetch(`${API_URL}/api/session/delete`, {
+          const res = await fetch(`${API_URL}/api/session/delete`, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
             },
             body: JSON.stringify({ sessionId: parsed.sessionId }),
           });
+          if(!res.ok) {
+             toast.error("Something went wrong deleting your data. Please contact the researcher to have your data deleted manually.");
+          }
         }
       }
     } catch (err) {
       console.error("Quit failed:", err);
+      toast.error("Something went wrong deleting your data. Please contact the researcher to have your data deleted manually.");
+          
     }
-
     localStorage.removeItem("userData");
 
     setTimeout(() => {

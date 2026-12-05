@@ -77,6 +77,8 @@ const IntroScreen = () => {
   You are about to begin a simulated behavioural interview.
   Please answer each question as you would in a real interview and speak as naturally as possible.
   There are <b>no right or wrong answers</b>. We are interested in your genuine responses.
+  Also, please try to give detailed answers: aim for about 1 to 2 minutes per question.
+  The recording stops automatically after 2 minutes.
 </Typography>
           <Box
             sx={{
