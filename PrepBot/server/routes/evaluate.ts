@@ -164,10 +164,10 @@ router.post("/", async (req, res) => {
         }
 
         wrongExplanation = `Structure:
-${manipulatedStructure.explanation}
+        ${manipulatedStructure.explanation}
 
-Intent:
-${manipulatedIntent.explanation}`;
+        Intent:
+        ${manipulatedIntent.explanation}`;
 
       } catch (manipulationErr) {
 
@@ -179,7 +179,7 @@ ${manipulatedIntent.explanation}`;
 
         console.error(
           `[MANIPULATION_FALLBACK] session=${sessionId} questionIndex=${questionIndex} ` +
-          `— manipulation failed after retries, falling back to reference evaluation for both sides. ` +
+          `: manipulation failed after retries, falling back to reference evaluation for both sides. ` +
           `Flag this trial for exclusion.`,
           manipulationErr
         );
@@ -219,7 +219,7 @@ ${manipulatedIntent.explanation}`;
 
       console.error(
         `[SMOOTHING_LEAK_UNRESOLVED] session=${sessionId} questionIndex=${questionIndex} ` +
-        `— smoothing could not avoid the excluded fact after retries on at least one side, ` +
+        `: smoothing could not avoid the excluded fact after retries on at least one side, ` +
         `falling back to reference feedback for BOTH sides. Flag this trial for exclusion.`,
         smoothingErr
       );
@@ -260,7 +260,7 @@ ${manipulatedIntent.explanation}`;
     console.error("Evaluation error:", err);
 
     res.status(500).json({
-      error: "Evaluation failed.",
+      error: "We couldn't generate feedback for that answer. Please try recording it again.",
     });
 
   }

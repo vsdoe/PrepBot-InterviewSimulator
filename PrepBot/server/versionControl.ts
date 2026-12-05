@@ -1,4 +1,4 @@
-import MODEL from "openai";
+import { MODEL } from "./services/openai";
 
 // ==========================================================
 // STUDY LOCK — PrepBot Main Study
@@ -35,12 +35,7 @@ export const RUBRIC_VERSION = "1.0";
 // change (not for unrelated code changes).
 export const QUESTION_SET_VERSION = "1.0";
 
-// Below this AssemblyAI word-confidence score, a word is flagged as
-// "low confidence" and highlighted in the Visible-uncertainty
-// condition. Chosen during pilot testing — see Chapter 7/8
-// documentation for the empirical justification. Bump PROMPT_VERSION
-// is NOT needed if only this number changes, but note the change in
-// the decision log regardless, since it affects what participants see.
+
 export const LOW_CONFIDENCE_WORD_THRESHOLD = 0.92;
 
 // Pulled from openai.ts so there's one place that shows the exact

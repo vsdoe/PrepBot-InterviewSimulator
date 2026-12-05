@@ -215,7 +215,7 @@ router.post("/answer", async (req, res) => {
     }
 
     res.status(500).json({
-      error: err.message,
+      error: "We couldn't save your recording. Please record this answer again.",
     });
 
   }
@@ -310,7 +310,7 @@ router.post("/answer/feedback", async (req, res) => {
 
     res.status(500).json({
       error:
-        "Failed to save feedback",
+        "We couldn't save your answers. Please try filling out the feedback form again.",
     });
 
   }
@@ -396,7 +396,7 @@ router.post("/start", async (req, res) => {
 
     res.status(500).json({
       error:
-        "Failed to start session",
+        "We couldn't start your session. Please try again.",
     });
 
   }
@@ -443,7 +443,7 @@ router.get("/resume/:sessionId", async (req, res) => {
 
     res.status(500).json({
       error:
-        "Resume failed",
+        "We couldn't restore your session. Please try again.",
     });
 
   }
@@ -716,7 +716,7 @@ router.post("/complete", async (req, res) => {
 
     res.status(500).json({
       error:
-        "Failed to complete session",
+        "We couldn't finish your interview. Please try again.",
     });
 
   }

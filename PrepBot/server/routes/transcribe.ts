@@ -97,10 +97,11 @@ router.post("/", async (req, res) => {
     const lowConfidenceRatio =
       words.length > 0 ? lowConfidenceRaw.length / words.length : 0;
 
-    console.log("Transcript:", transcriptData.text);
-    console.log("Avg Confidence:", avgConfidence);
-    console.log("Low Confidence Ratio:", lowConfidenceRatio);
-    console.log("Low Confidence Word Count:", lowConfidenceWords.length);
+      console.log("SCORES:", words.map((w: any) => (w.confidence || 0).toFixed(2)).join(" "));
+    // console.log("Transcript:", transcriptData.text);
+    // console.log("Avg Confidence:", avgConfidence);
+    // console.log("Low Confidence Ratio:", lowConfidenceRatio);
+    // console.log("Low Confidence Word Count:", lowConfidenceWords.length);
 
     try {
       await fetch(
@@ -131,7 +132,7 @@ router.post("/", async (req, res) => {
     console.error("AssemblyAI error:", error);
 
     res.status(500).json({
-      error: "Transcription failed",
+      error: "We couldn't process your recording. Please check your microphone and try again." ,
     });
   }
 });

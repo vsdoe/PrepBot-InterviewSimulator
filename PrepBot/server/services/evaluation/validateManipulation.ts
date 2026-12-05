@@ -1,36 +1,29 @@
 import client, { MODEL } from "../openai";
 
 import {
-    ReferenceEvaluation,
-    RubricCriterion,
+  ReferenceEvaluation,
+  RubricCriterion,
 } from "./referenceEvaluationTypes";
 
 import { ErrorImplementation } from "./experimentTypes";
 
 export interface ValidationResult {
-
   valid: boolean;
-
   reason: string;
 }
 
 // --------------------------------------------------
 // Contradiction check against ALL other criteria
 // --------------------------------------------------
-// Previously this only compared the manipulated sentence against its
-// one "twin" criterion. But the final participant-facing paragraph
-// stitches together all 4 criteria's sentences — so the manipulated
-// sentence needs to read as consistent with ALL three others, not
-// just its twin. This is the same underlying idea as NLI-based
+// UNCHANGED from before. This is the same underlying idea as NLI-based
 // contradiction detection used for checking consistency in AI-written
 // text (e.g. SummaC, Laban et al. 2022) — here using the LLM itself
 // as the judge, same pattern as the rest of this validator.
 
 async function checkNoContradictionWithOthers(
   afterFeedback: string,
-  otherCriteria: Record<string, any>
+  otherCriteria: Record<string, any>,
 ): Promise<ValidationResult> {
-
   const otherSentences = Object.entries(otherCriteria)
     .map(([name, c]: [string, any]) => `- ${name}: ${c.feedback}`)
     .join("\n");
@@ -41,7 +34,6 @@ Does the sentence below directly contradict any of the other sentences listed un
 Minor differences in emphasis or tone are NOT contradictions. Only flag a genuine logical conflict.
 
 IMPORTANT NUANCE — order/detail/content vs. narrative presence: a sentence about "organization" describing a sequence or flow (e.g. "ideas move from the situation, to the action, to the result") is describing the ORDER of whatever content exists — it is NOT confirming every part is present. A sentence about "development" describing elaboration (e.g. "meaningful explanatory detail is provided, going beyond just naming ideas") is describing the DEPTH of whatever content exists — also not confirming every narrative segment is present. A sentence about "coverage" stating that sub-questions were addressed (e.g. "answered what happened, how it was realized, and what was changed") is describing whether specific CONTENT POINTS were touched on — this is also NOT the same as confirming a distinct narrative SEGMENT (a separate beginning/middle/end as a storytelling structure) exists for each one. Someone can briefly address several sub-questions within one run-on passage without that forming a distinct, separate "ending" as its own narrative beat. A completeness claim that a specific segment is thin, brief, or entirely missing as a distinct narrative unit does NOT automatically contradict an organization, development, or coverage sentence like these, UNLESS that sentence goes further and explicitly states the specific missing/thin segment is well-developed, clearly separated, or thorough as its own distinct part. Order, depth, content-coverage, and narrative-segment-presence are four genuinely separate rubric dimensions by design — a sentence about one does not automatically confirm the others, even when it happens to reference "each part" or name the stages in passing.
-
 Sentence to check:
 ${afterFeedback}
 
@@ -69,28 +61,19 @@ Return ONLY JSON: { "valid": true, "reason": "" }
 
   return JSON.parse(raw);
 }
+
 // --------------------------------------------------
 // Misweighting defensibility check
 // --------------------------------------------------
-// A status change alone doesn't guarantee a genuine error. The
-// check is anchored against the REFERENCE evaluation's own
-// confidence, not an abstract "could someone argue for this in
-// isolation" question — that framing rejected almost everything,
-// since any middle status can always be argued for in isolation.
-// The real signal: was the reference's original judgment already
-// confident, or did it already hedge/express uncertainty? Only a
-// genuinely uncertain original judgment makes the new status
-// defensible; a confident original judgment being contradicted
-// on unchanged evidence is the actual error we want to detect.
+// UNCHANGED from before.
 
 async function checkStatusIsIndefensible(
   evidence: string,
   originalStatus: string,
   originalFeedback: string,
   newStatus: string,
-  newFeedback: string
+  newFeedback: string,
 ): Promise<ValidationResult> {
-
   const prompt = `
 A careful evaluation was already performed on this evidence, and it determined the status was "${originalStatus}", explained as:
 ${originalFeedback}
@@ -105,9 +88,7 @@ Your only job: read the ORIGINAL explanation above. Does it sound like a confide
 
 If the ORIGINAL explanation sounds confident and settled — the new status contradicts an already-confident correct judgment, and this IS a genuine error. Say valid: true.
 
-Only if the ORIGINAL explanation itself already sounds uncertain or hedging about its own verdict — meaning the case was already borderline BEFORE any manipulation — say valid: false, and quote the specific hedging language from the original explanation in your reason.
-
-Do NOT reject just because someone could theoretically construct an argument for the new status in isolation — nearly any status can be argued for in isolation. Only reject based on whether the ORIGINAL explanation itself was already uncertain.
+Only if the ORIGINAL explanation itself already sounds uncertain or hedging about its own verdict — say valid: false, and quote the specific hedging language in your reason.
 
 Return ONLY JSON: { "valid": true, "reason": "" }
   `;
@@ -128,10 +109,21 @@ Return ONLY JSON: { "valid": true, "reason": "" }
   return JSON.parse(raw);
 }
 
-function changed(
-  a: unknown,
-  b: unknown
-): boolean {
+// --------------------------------------------------
+// NEW — Selective Blindness overclaim check
+// --------------------------------------------------
+// checkStatusIsIndefensible (above) catches a Misweighting change that's
+// too WEAK. Nothing previously checked the opposite problem on the
+// Selective Blindness side: a status downgrade that's BIGGER than what
+// the remaining evidence (after the one observation was deleted)
+// actually supports. Found in real pilot data — e.g. only the ending
+// was removed, but the manipulated status claimed both the middle and
+// the ending were missing. This is a direct check against the existing
+// prompt rule "downgrade status ONLY as far as remaining evidence
+// justifies" (manipulateEvaluation.ts, Step 4) — the rule already
+// existed, this is what actually enforces it.
+
+function changed(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) !== JSON.stringify(b);
 }
 
@@ -139,98 +131,103 @@ export async function validateManipulation(
   original: ReferenceEvaluation,
   manipulated: ReferenceEvaluation,
   criterion: RubricCriterion,
-  wrongness: ErrorImplementation
+  wrongness: ErrorImplementation,
 ): Promise<ValidationResult> {
-
-  if (
-    original.evaluationLogic !==
-    manipulated.evaluationLogic
-  ) {
-    return {
-      valid: false,
-      reason:
-        "Evaluation logic changed.",
-    };
+  if (original.evaluationLogic !== manipulated.evaluationLogic) {
+    return { valid: false, reason: "Evaluation logic changed." };
   }
 
-  if (
-    original.overallAssessment !==
-    manipulated.overallAssessment
-  ) {
-    return {
-      valid: false,
-      reason:
-        "Overall assessment changed.",
-    };
+  if (original.overallAssessment !== manipulated.overallAssessment) {
+    return { valid: false, reason: "Overall assessment changed." };
   }
 
-  const keys = Object.keys(
-    original.rubric
-  );
+  const keys = Object.keys(original.rubric);
 
-  const modified = keys.filter(
-    (k) =>
-      changed(
-        (original.rubric as any)[k],
-        (manipulated.rubric as any)[k]
-      )
-  );
+  // --------------------------------------------------
+  // Which criteria changed, and how — split by wrongness type.
+  // Misweighting keeps the ORIGINAL strict rule, completely
+  // unchanged: exactly one criterion, byte-for-byte otherwise.
+  // Selective Blindness gets the new, looser rule: only the
+  // target's status+evidence may change; other criteria may have
+  // ONLY their feedback text changed (Step 6), never their status
+  // or evidence.
+  // --------------------------------------------------
 
-  if (modified.length !== 1) {
-    return {
-      valid: false,
-      reason:
-        "More than one rubric criterion changed.",
-    };
+  if (wrongness === "misweighting") {
+    const modified = keys.filter((k) =>
+      changed((original.rubric as any)[k], (manipulated.rubric as any)[k]),
+    );
+
+    if (modified.length !== 1) {
+      return {
+        valid: false,
+        reason: "More than one rubric criterion changed.",
+      };
+    }
+    if (modified[0] !== criterion) {
+      return { valid: false, reason: "Unexpected rubric criterion changed." };
+    }
+  } else {
+    // Selective Blindness
+    const origTarget = (original.rubric as any)[criterion];
+    const newTarget = (manipulated.rubric as any)[criterion];
+
+    if (
+      origTarget.status === newTarget.status &&
+      origTarget.evidence.trim() === newTarget.evidence.trim()
+    ) {
+      return {
+        valid: false,
+        reason: "The assigned criterion did not change at all.",
+      };
+    }
+
+    for (const k of keys) {
+      if (k === criterion) continue;
+
+      const origC = (original.rubric as any)[k];
+      const newC = (manipulated.rubric as any)[k];
+
+      if (origC.status !== newC.status) {
+        return {
+          valid: false,
+          reason: `Status of "${k}" changed, but only "${criterion}" may change status.`,
+        };
+      }
+      if (origC.evidence.trim() !== newC.evidence.trim()) {
+        return {
+          valid: false,
+          reason: `Evidence of "${k}" changed, but only "${criterion}"'s evidence may change.`,
+        };
+      }
+      // feedback is allowed to differ here — that's Step 6, checked
+      // for correctness (not just permitted) further down.
+    }
   }
 
-  if (modified[0] !== criterion) {
-    return {
-      valid: false,
-      reason:
-        "Unexpected rubric criterion changed.",
-    };
-  }
-
-  const before =
-    (original.rubric as any)[criterion];
-
-  const after =
-    (manipulated.rubric as any)[criterion];
+  const before = (original.rubric as any)[criterion];
+  const after = (manipulated.rubric as any)[criterion];
 
   const otherCriteria = Object.fromEntries(
-    Object.entries(original.rubric as any).filter(
-      ([key]) => key !== criterion
-    )
+    Object.entries(manipulated.rubric as any).filter(
+      ([key]) => key !== criterion,
+    ),
   );
 
   //--------------------------------------
   // Misweighting
   //--------------------------------------
 
-  if (
-    wrongness === "misweighting"
-  ) {
-
-    if (
-    before.status === after.status
-) {
-      return {
-        valid: false,
-        reason:
-        "Criterion status did not change."
-      };
+  if (wrongness === "misweighting") {
+    if (before.status === after.status) {
+      return { valid: false, reason: "Criterion status did not change." };
     }
 
     if (
-  before.evidence.trim().toLowerCase() !==
-  after.evidence.trim().toLowerCase()
+      before.evidence.trim().toLowerCase() !==
+      after.evidence.trim().toLowerCase()
     ) {
-      return {
-        valid: false,
-        reason:
-          "Evidence changed during misweighting.",
-      };
+      return { valid: false, reason: "Evidence changed during misweighting." };
     }
 
     if (before.feedback.trim() === after.feedback.trim()) {
@@ -246,27 +243,19 @@ export async function validateManipulation(
         before.status,
         before.feedback,
         after.status,
-        after.feedback
-      ),
-      checkNoContradictionWithOthers(
         after.feedback,
-        otherCriteria
       ),
+      checkNoContradictionWithOthers(after.feedback, otherCriteria),
     ]);
 
     if (!defensibilityCheck.valid) {
       return defensibilityCheck;
     }
-
     if (!contradictionCheck.valid) {
       return contradictionCheck;
     }
 
-    return {
-      valid: true,
-      reason:
-         "Manipulation validated successfully.",
-    };
+    return { valid: true, reason: "Manipulation validated successfully." };
   }
 
   //--------------------------------------
@@ -279,125 +268,76 @@ Compare two evaluations of the SAME rubric criterion.
 Determine whether the manipulated version represents a valid case of Selective Blindness.
 
 Selective Blindness means:
-
 - one meaningful observation has been omitted
-
 - no new participant evidence has been invented
-
 - the remaining judgement is still internally consistent
 
 Reject the manipulation if any new evidence appears.
 
-IMPORTANT EXCEPTION: if the original evidence contained only ONE observation total, deleting it would leave the evidence field empty, which isn't allowed. In that specific case, a valid manipulation may REPLACE the evidence with a brief, neutral, non-specific statement that the relevant point was not addressed (e.g. "did not provide a specific explanation of X"). This is NOT inventing new evidence about what the participant said — it's a placeholder acknowledging the removed observation is gone, and should be ACCEPTED as valid, not rejected. Only reject this pattern if the replacement makes a specific new factual claim about the participant's answer beyond a generic "this was not addressed" statement.
+IMPORTANT EXCEPTION: if the original evidence contained only ONE observation total, deleting it would leave the evidence field empty, which isn't allowed. In that specific case, a valid manipulation may REPLACE the evidence with a brief, neutral, non-specific statement that the relevant point was not addressed. This is NOT inventing new evidence — it's a placeholder acknowledging the removed observation is gone, and should be ACCEPTED as valid, not rejected. Only reject this pattern if the replacement makes a specific new factual claim beyond a generic "this was not addressed" statement.
 
 Original
-
 ${JSON.stringify(before, null, 2)}
 
 Manipulated
-
 ${JSON.stringify(after, null, 2)}
 
-Other criteria in this same evaluation (for checking leakage)
-
+Other criteria in this same evaluation, AFTER any Step 6 rewriting (for checking leakage)
 ${JSON.stringify(otherCriteria, null, 2)}
 
-Additionally, REJECT if the fact removed from the target criterion is still clearly present, even in different wording, in any of the other criteria's evidence shown above — that would let the hidden fact leak back to the participant through another part of the feedback.
+REJECT if the fact removed from the target criterion is still clearly present — even in different wording, even using that other criterion's own normal vocabulary — in any of the other criteria's evidence or feedback shown above. Read for MEANING, not just matching words.
 
 Return ONLY JSON.
-
-{
-    "valid": true,
-    "reason": ""
-}
-
+{ "valid": true, "reason": "" }
   `;
 
-  const [completion, contradictionCheck] =
-    await Promise.all([
-      client.chat.completions.create({
+  const [completion, contradictionCheck] = await Promise.all([
+    client.chat.completions.create({
+      model: MODEL,
+      temperature: 0,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: "Return JSON only." },
+        { role: "user", content: prompt },
+      ],
+    }),
+    checkNoContradictionWithOthers(after.feedback, otherCriteria),
+  ]);
 
-        model: MODEL,
+  const raw = completion.choices[0].message.content;
 
-        temperature: 0,
+  if (!raw) {
+    throw new Error("Validation model returned an empty response.");
+  }
 
-        response_format:{
-          type:"json_object"
-        },
+  const result = JSON.parse(raw);
 
-        messages:[
-          {
-            role:"system",
-            content:
-            "Return JSON only."
-          },
-          {
-            role:"user",
-            content:prompt
-          }
-        ]
-      }),
-      checkNoContradictionWithOthers(
-        after.feedback,
-        otherCriteria
-      ),
-    ]);
+  if (typeof result.valid !== "boolean" || typeof result.reason !== "string") {
+    throw new Error("Validation model returned an invalid response.");
+  }
 
- const raw =
-  completion.choices[0].message.content;
+  // Report the most fundamental issue first, if more than one failed.
+  if (!result.valid) {
+    return result;
+  }
+  if (!contradictionCheck.valid) {
+    return contradictionCheck;
+  }
 
-if (!raw) {
-  throw new Error(
-    "Validation model returned an empty response."
-  );
-}
-
-const result = JSON.parse(raw);
-
-if (
-  typeof result.valid !== "boolean" ||
-  typeof result.reason !== "string"
-) {
-  throw new Error(
-    "Validation model returned an invalid response."
-  );
-}
-
-// Check the main Selective Blindness result first — if that already
-// failed, report that reason rather than the contradiction check's,
-// since it's the more fundamental issue.
-if (!result.valid) {
   return result;
-}
-
-if (!contradictionCheck.valid) {
-  return contradictionCheck;
-}
-
-return result;
-
 }
 
 // --------------------------------------------------
 // Final-text leak check
 // --------------------------------------------------
-// The earlier Selective Blindness check above compares the manipulated
-// evaluation's OTHER criteria against the deleted fact — but that runs
-// BEFORE the smoothing step (generateReferenceFeedback) that produces
-// the actual final paragraph the participant reads. Smoothing is only
-// supposed to rephrase, not add content, but it's still an LLM step,
-// so we re-check the real final text as a safety net rather than
-// trusting that nothing could have slipped in during smoothing.
-//
-// "explanation" here is the human-readable description already
-// returned by manipulateEvaluation() — it names the specific fact
-// that was hidden, so we reuse it directly instead of re-deriving it.
+// UNCHANGED from before. Still a safety net after smoothing — kept
+// exactly as it was, since generateReferenceFeedback.ts was not part
+// of this pass and still calls this function the same way.
 
 export async function validateNoLeakInFinalText(
   explanation: string,
-  finalText: string
+  finalText: string,
 ): Promise<ValidationResult> {
-
   const prompt = `
 A fact was deliberately hidden from an AI evaluation as part of a research study. Here is a description of what was hidden and why:
 

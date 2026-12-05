@@ -126,8 +126,7 @@ export async function getExperimentCondition(
 
     uncertainty: condition.uncertainty,
 
-    wrongnessImplementation:
-      session.wrongnessImplementation as ErrorImplementation,
+    wrongnessImplementation: "misweighting" as ErrorImplementation,
 
     structureCriterion,
 

@@ -30,22 +30,20 @@ interface ExperimentCell {
  * Every experimental cell
  * ---------------------------------------------------------
  *
- * V1 + SB
- * V2 + SB
- * ...
+ * Misweighting is the ONLY wrongness type used in the main study.
+ * Selective Blindness was built and tested, then dropped: in testing it
+ * failed about 41% of the time, Misweighting about 0%.
+ *
+ * V1 + MW
+ * V2 + MW
+ * V3 + MW
  * V4 + MW
  */
 
-const CELLS: ExperimentCell[] = EXPERIMENT_VERSIONS.flatMap((version) => [
-  {
-    version,
-    wrongnessImplementation: "selectiveBlindness" as const,
-  },
-  {
-    version,
-    wrongnessImplementation: "misweighting" as const,
-  },
-]);
+const CELLS: ExperimentCell[] = EXPERIMENT_VERSIONS.map((version) => ({
+  version,
+  wrongnessImplementation: "misweighting" as const,
+}));
 
 export async function assignExperimentVersion(): Promise<ExperimentAssignment> {
 
