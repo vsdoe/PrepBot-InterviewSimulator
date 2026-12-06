@@ -17,15 +17,25 @@ const router = express.Router();
 // can read them. It MUST be off (not set) during the real study.
 const DEBUG = process.env.EVALUATE_DEBUG === "true";
 
-// Every trial takes at least this long, so a participant cannot tell
-// "wrong" trials (about 60 s) from "correct" ones (about 28 s) by the
-// waiting time. Keep it above the slowest wrong trial seen in testing
-// (69 s). Skipped when testing.
-const MIN_EVALUATE_SECONDS = 75;
+// Without this, a participant could tell "wrong" trials from "correct"
+// ones by the wait alone: wrong trials run the manipulation and take
+// about 55-95 s, correct ones about 25-30 s.
+//
+// So every trial waits until a target time drawn at random from the
+// range the wrong trials actually take. Both conditions then show the
+// same spread of waits, and nobody waits for the worst case every
+// time. A trial that already took longer than its target is sent
+// straight away. Skipped when testing (EVALUATE_DEBUG).
+const PAD_MIN_SECONDS = 55;
+const PAD_MAX_SECONDS = 95;
 
-async function waitUntilMinimumTime(startedAt: number): Promise<void> {
+async function padWaitingTime(startedAt: number): Promise<void> {
   if (DEBUG) return;
-  const remaining = MIN_EVALUATE_SECONDS * 1000 - (Date.now() - startedAt);
+
+  const target =
+    (PAD_MIN_SECONDS + Math.random() * (PAD_MAX_SECONDS - PAD_MIN_SECONDS)) * 1000;
+  const remaining = target - (Date.now() - startedAt);
+
   if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
 }
 
@@ -161,8 +171,17 @@ router.post("/", async (req, res) => {
     // 4. Participant-facing feedback paragraphs
     // --------------------------------------------------
 
-    const feedbackA = await generateReferenceFeedback(structureEvaluation);
-    const feedbackB = await generateReferenceFeedback(intentEvaluation);
+    // questionIndex picks the writing shape, and sessionId counterbalances
+    // which point is read first (see generateReferenceFeedback.ts).
+    // Neither changes any rating.
+    const feedbackA = await generateReferenceFeedback(
+      structureEvaluation,
+      questionIndex
+    );
+    const feedbackB = await generateReferenceFeedback(
+      intentEvaluation,
+      questionIndex
+    );
 
     console.log(
       `[EVALUATE] session=${sessionId} q=${questionIndex} condition=${condition.error} ` +
@@ -170,7 +189,7 @@ router.post("/", async (req, res) => {
     );
 
     keepOnServer(wrongExplanation);
-    await waitUntilMinimumTime(startedAt);
+    await padWaitingTime(startedAt);
 
     // The browser only gets the feedback texts and the uncertainty setting.
     res.json({

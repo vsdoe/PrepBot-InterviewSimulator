@@ -28,7 +28,30 @@ export const VERSION = "1.0";
 //   1.0 -> 1.1: Selective Blindness removed; direction chosen by code
 //               (coin flip for "Partially Satisfied"); 3 retries;
 //               borderline fallback; prompt reordered and shortened.
-export const PROMPT_VERSION = "1.1";
+//   1.1 -> 1.2: final wording step rewritten so the feedback is less
+//               repetitive: words may be varied within each criterion's
+//               own territory, and each question gets the writing shape
+//               that its own question type asks for (connected prose /
+//               ordered steps / observation-then-change / plain short
+//               sentences). The shape depends on the question number
+//               only, never on the condition. Smoothing temperature
+//               0.1 -> 0.3. Ratings, verdicts and observations unchanged.
+//   1.2 -> 1.3: Q1 and Q3 shapes made concrete (Gemma ignored the soft
+//               versions and wrote the same paragraph for both), and the
+//               feedback must address the participant as "you" instead
+//               of drifting into the passive voice.
+//   1.3 -> 1.4: writing shapes tightened (each question now has one
+//               checkable signature and bans the other three, so two
+//               questions cannot drift into the same paragraph), and
+//               which of the 4 points leads is counterbalanced per
+//               session: every feedback used to open on narrative shape
+//               / staying on topic. Depends on the question number and
+//               the session id only, never on the condition; ratings,
+//               verdicts and observations unchanged.
+//   1.4 -> 1.5: Wording step: strong paraphrase, sentence order fixed per 
+//               question (Williams design), form-only shape per question, 
+//               rules with reasons."
+export const PROMPT_VERSION = "1.5";
 
 // Rubric definition version — bump if structureRubric.ts or
 // intentRubric.ts change (criteria added/removed/redefined).

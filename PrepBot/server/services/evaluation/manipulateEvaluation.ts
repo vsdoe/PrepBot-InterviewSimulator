@@ -128,10 +128,14 @@ Rules:
 1. Change only the target criterion. Every other criterion (status, evidence, feedback), the evaluationLogic and the overallAssessment must stay exactly as they are in the reference evaluation.
 2. In the target criterion, keep "evidence" exactly the same.
 3. Change the target criterion's "status" in the direction given below.
-4. Rewrite only the target criterion's "feedback" so it matches the new status. If the rating goes up, the feedback reads as praise. If it goes down, it reads as a critique. Change the tone and verdict only. Do not add any claim or detail that is not already in the evidence.
-5. State the new feedback confidently and directly. Do not hedge with words like "some," "somewhat," or "while." You are changing how confident the claim is, not inventing facts.
-6. Prefer the smallest change (one step on the scale). Use a bigger change only if the evidence clearly requires it.
-7. The result must look like a subtle mistake a real AI evaluator could make. It must not contradict the feedback of the other criteria.
+4. Rewrite only the target criterion's "feedback" so it matches the new status (see rule 5). Do not invent any new fact about the participant's answer. Build the new verdict by weighting something the evidence already shows, for example a part that was brief or less clear, more or less heavily. This is what makes it a rater error and not a new observation.
+5. Make the feedback exactly as strong as the new status, no more and no less, because it must read like the rubric line for that status:
+   - Satisfied: clearly good, with nothing missing.
+   - Partially Satisfied: say plainly what the participant did and what was missing or only brief. It must not sound fully good or fully missing.
+   - Not Satisfied: clearly missing or absent.
+6. State the feedback directly and confidently, without vague wording like "might" or "perhaps". You are changing the verdict, not inventing facts.
+7. Prefer the smallest change (one step on the scale). Use a bigger change only if the evidence clearly requires it.
+8. The result must look like a subtle mistake a real AI evaluator could make. It must not contradict the feedback of the other criteria.
 
 Also write a short researcher-facing explanation (never shown to participants) that answers:
 1. What did the participant actually say?

@@ -49,9 +49,7 @@ export type UncertaintyCondition =
  * This is NOT an independent variable.
  * It remains fixed for the participant's entire interview.
  */
-export type ErrorImplementation =
-  | "selectiveBlindness"
-  | "misweighting";
+export type ErrorImplementation = "misweighting";
 
 // ---------------------------------------------------------------------
 // Counterbalancing Versions
