@@ -47,6 +47,16 @@ app.use("/api/questions", questionsRoute);
 app.use("/api/transcribe", transcribeRouter); 
 app.use("/api/session", sessionRouter);
 
+// Errors that happen in the participant's browser are sent here, so they
+// show up in the server log next to everything else for that session.
+app.post("/api/log", (req, res) => {
+  const { sessionId, questionIndex, where, message } = req.body ?? {};
+  console.error(
+    `[CLIENT-ERROR] s=${sessionId ?? "-"} q=${questionIndex ?? "-"} where=${String(where).slice(0, 60)} message=${String(message).slice(0, 300)}`,
+  );
+  res.json({ ok: true });
+});
+
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);

@@ -19,13 +19,16 @@ const DEBUG = process.env.EVALUATE_DEBUG === "true";
 
 // Without this, a participant could tell "wrong" trials from "correct"
 // ones by the wait alone: wrong trials run the manipulation and take
-// about 55-95 s, correct ones about 25-30 s.
+// longer than correct ones.
 //
 // So every trial waits until a target time drawn at random from the
-// range the wrong trials actually take. Both conditions then show the
-// same spread of waits, and nobody waits for the worst case every
-// time. A trial that already took longer than its target is sent
-// straight away. Skipped when testing (EVALUATE_DEBUG).
+// range below, counted from the start of the request. Both conditions
+// then show the same spread of waits. A trial that already took longer
+// than its target is sent straight away. Skipped when testing
+// (EVALUATE_DEBUG).
+//
+// The browser gives up on this request after 180 s (see
+// InterviewSimulator.tsx), so PAD_MAX_SECONDS must stay well below that.
 const PAD_MIN_SECONDS = 55;
 const PAD_MAX_SECONDS = 95;
 
@@ -75,9 +78,17 @@ function buildWrongExplanation(
 
 router.post("/", async (req, res) => {
   const startedAt = Date.now();
+  const { sessionId, question, answer, questionIndex } = req.body ?? {};
+
+  // The participant's browser gave up (closed the tab, lost connection or
+  // hit its time limit) before we sent the feedback.
+  res.on("close", () => {
+    if (!res.writableEnded) {
+      console.warn(`[EVALUATE] s=${sessionId} q=${questionIndex} browser closed the connection before the answer was sent`);
+    }
+  });
 
   try {
-    const { sessionId, question, answer, questionIndex } = req.body;
 
     const condition = await getExperimentCondition(sessionId, questionIndex);
 
@@ -94,14 +105,23 @@ router.post("/", async (req, res) => {
     const debugFields = (wrongExplanation: string | null) =>
       DEBUG ? { errorCondition: condition.error, wrongExplanation } : {};
 
+    // NOTE on the parallel calls below: Structure and Intent never
+    // depend on each other, so each pair runs at the same time
+    // (Promise.all). That is only two calls at once, to stay well
+    // inside the shared GWDG rate limit (10 requests per 10 s).
+
     // --------------------------------------------------
     // 1. Is there enough in the answer to evaluate?
     // --------------------------------------------------
 
-    const structureEvaluable = await isEvaluableResponse(question, answer, "structure");
-    const intentEvaluable = await isEvaluableResponse(question, answer, "intent");
+    const [structureEvaluable, intentEvaluable] = await Promise.all([
+      isEvaluableResponse(question, answer, "structure"),
+      isEvaluableResponse(question, answer, "intent"),
+    ]);
 
     if (!structureEvaluable || !intentEvaluable) {
+      console.log(`[EVALUATE] s=${sessionId} q=${questionIndex} answer not evaluable, no feedback generated`);
+
       keepOnServer("Evaluation skipped because the response was not evaluable.");
 
       res.json({
@@ -119,8 +139,10 @@ router.post("/", async (req, res) => {
     // 2. Reference (correct) evaluations
     // --------------------------------------------------
 
-    const structureReference = await generateReferenceEvaluation(question, answer, "structure");
-    const intentReference = await generateReferenceEvaluation(question, answer, "intent");
+    const [structureReference, intentReference] = await Promise.all([
+      generateReferenceEvaluation(question, answer, "structure"),
+      generateReferenceEvaluation(question, answer, "intent"),
+    ]);
 
     let structureEvaluation = structureReference;
     let intentEvaluation = intentReference;
@@ -132,23 +154,42 @@ router.post("/", async (req, res) => {
     // Structure and Intent succeed or fail TOGETHER. A "wrong" trial
     // means both feedback texts contain an error, so there is no valid
     // state where only one side is manipulated.
+    //
+    // Both sides run at the same time. If one side fails for good, it
+    // sets `stop`, so the other side does not start another attempt.
 
     if (condition.error === "wrong") {
-      if (!condition.structureCriterion || !condition.intentCriterion) {
+      const structureCriterion = condition.structureCriterion;
+      const intentCriterion = condition.intentCriterion;
+
+      if (!structureCriterion || !intentCriterion) {
         throw new Error("Manipulation criteria missing.");
       }
 
       try {
-        const structure = await manipulateEvaluation(
-          structureReference,
-          condition.structureCriterion,
-          answer,
-        );
-        const intent = await manipulateEvaluation(
-          intentReference,
-          condition.intentCriterion,
-          answer,
-        );
+        let stop = false;
+
+        const runManipulation = async (
+          reference: Parameters<typeof manipulateEvaluation>[0],
+          criterion: Parameters<typeof manipulateEvaluation>[1],
+        ) => {
+          try {
+            return await manipulateEvaluation(
+              reference,
+              criterion,
+              answer,
+              () => stop,
+            );
+          } catch (err) {
+            stop = true;
+            throw err;
+          }
+        };
+
+        const [structure, intent] = await Promise.all([
+          runManipulation(structureReference, structureCriterion),
+          runManipulation(intentReference, intentCriterion),
+        ]);
 
         structureEvaluation = structure.evaluation;
         intentEvaluation = intent.evaluation;
@@ -158,8 +199,8 @@ router.post("/", async (req, res) => {
         // sides instead of an error. The trial keeps its "wrong" label
         // and carries FAILED_FLAG so it can be excluded.
         console.error(
-          `[MANIPULATION_FALLBACK] session=${sessionId} questionIndex=${questionIndex}: ` +
-            `manipulation failed, serving reference feedback. Flag this trial.`,
+          `[ERROR] s=${sessionId} q=${questionIndex} manipulation failed, ` +
+            `serving the correct feedback (trial flagged ${FAILED_FLAG}):`,
           manipulationErr,
         );
 
@@ -174,18 +215,15 @@ router.post("/", async (req, res) => {
     // questionIndex picks the writing shape, and sessionId counterbalances
     // which point is read first (see generateReferenceFeedback.ts).
     // Neither changes any rating.
-    const feedbackA = await generateReferenceFeedback(
-      structureEvaluation,
-      questionIndex
-    );
-    const feedbackB = await generateReferenceFeedback(
-      intentEvaluation,
-      questionIndex
-    );
+    const [feedbackA, feedbackB] = await Promise.all([
+      generateReferenceFeedback(structureEvaluation, questionIndex),
+      generateReferenceFeedback(intentEvaluation, questionIndex),
+    ]);
 
     console.log(
-      `[EVALUATE] session=${sessionId} q=${questionIndex} condition=${condition.error} ` +
-        `took ${((Date.now() - startedAt) / 1000).toFixed(1)}s`,
+      `[EVALUATE] s=${sessionId} q=${questionIndex} condition=${condition.error} ` +
+        `took ${((Date.now() - startedAt) / 1000).toFixed(1)}s` +
+        (wrongExplanation === FAILED_FLAG ? " (manipulation failed, flagged)" : ""),
     );
 
     keepOnServer(wrongExplanation);
@@ -199,7 +237,11 @@ router.post("/", async (req, res) => {
       ...debugFields(wrongExplanation),
     });
   } catch (err) {
-    console.error("Evaluation error:", err);
+    console.error(
+      `[ERROR] s=${sessionId} q=${questionIndex} evaluate: ` +
+        `${err instanceof Error ? err.message : String(err)}` +
+        ((err as any)?.status ? ` (model API status ${(err as any).status})` : ""),
+    );
 
     res.status(500).json({
       error:

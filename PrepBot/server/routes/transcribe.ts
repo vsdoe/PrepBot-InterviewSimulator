@@ -10,11 +10,15 @@ const client = new AssemblyAI({
 });
 
 router.post("/", async (req, res) => {
+  const startedAt = Date.now();
+  const who = `s=${req.body?.sessionId ?? "-"} q=${req.body?.questionIndex ?? "-"}`;
+
   try {
     let transcriptId: string | null = null;
     const audioBase64 = req.body.audioBase64;
 
     if (!audioBase64 || !audioBase64.includes("base64")) {
+      console.warn(`[ERROR] ${who} transcribe: invalid audio data received`);
       res.status(400).json({ error: "Invalid audio data" });
       return;
     }
@@ -22,6 +26,7 @@ router.post("/", async (req, res) => {
     const base64Data = audioBase64.split(";base64,").pop();
 
     if (!base64Data) {
+      console.warn(`[ERROR] ${who} transcribe: malformed base64 audio`);
       res.status(400).json({ error: "Malformed base64" });
       return;
     }
@@ -48,7 +53,7 @@ router.post("/", async (req, res) => {
             },
           },
         );
-        console.log(`AssemblyAI transcript deleted (non-English): ${transcriptData.id}`);
+        console.log(`[TRANSCRIBE] ${who} non-English audio (${transcriptData.language_code}), transcript deleted at AssemblyAI`);
       } catch (err) {
          if (transcriptId) {                     
         try {
@@ -56,13 +61,12 @@ router.post("/", async (req, res) => {
             `https://api.eu.assemblyai.com/v2/transcript/${transcriptId}`,
             { method: "DELETE", headers: { Authorization: process.env.ASSEMBLY_API_KEY! } },
           );
-          console.log(`AssemblyAI transcript deleted after error: ${transcriptId}`);
         } catch (cleanupErr) {
-          console.error(`Failed to delete transcript ${transcriptId} after error:`, cleanupErr);
+          console.error(`[ERROR] ${who} transcribe: could not delete AssemblyAI transcript ${transcriptId} after error:`, cleanupErr);
         }
       }
         console.error(
-          `Failed to delete non-English AssemblyAI transcript ${transcriptData.id}:`,
+          `[ERROR] ${who} transcribe: could not delete non-English AssemblyAI transcript ${transcriptData.id}:`,
           err,
         );
       }
@@ -97,11 +101,7 @@ router.post("/", async (req, res) => {
     const lowConfidenceRatio =
       words.length > 0 ? lowConfidenceRaw.length / words.length : 0;
 
-      console.log("SCORES:", words.map((w: any) => (w.confidence || 0).toFixed(2)).join(" "));
-    // console.log("Transcript:", transcriptData.text);
-    // console.log("Avg Confidence:", avgConfidence);
-    // console.log("Low Confidence Ratio:", lowConfidenceRatio);
-    // console.log("Low Confidence Word Count:", lowConfidenceWords.length);
+    let deleted = true;
 
     try {
       await fetch(
@@ -113,13 +113,19 @@ router.post("/", async (req, res) => {
           },
         },
       );
-      console.log(`AssemblyAI transcript deleted: ${transcriptData.id}`);
     } catch (err) {
+      deleted = false;
       console.error(
-        `Failed to delete AssemblyAI transcript ${transcriptData.id}:`,
+        `[ERROR] ${who} transcribe: could not delete AssemblyAI transcript ${transcriptData.id}:`,
         err,
       );
     }
+
+    console.log(
+      `[TRANSCRIBE] ${who} ok, ${words.length} words, ` +
+        `${lowConfidenceRaw.length} low-confidence, took ${((Date.now() - startedAt) / 1000).toFixed(1)}s` +
+        (deleted ? "" : ", AssemblyAI transcript NOT deleted"),
+    );
 
     res.json({
       transcript: transcriptData.text || "",
@@ -129,7 +135,7 @@ router.post("/", async (req, res) => {
       lowConfidenceRatio,
     });
   } catch (error) {
-    console.error("AssemblyAI error:", error);
+    console.error(`[ERROR] ${who} transcribe: ${error instanceof Error ? error.message : String(error)}`);
 
     res.status(500).json({
       error: "We couldn't process your recording. Please check your microphone and try again." ,

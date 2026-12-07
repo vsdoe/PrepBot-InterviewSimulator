@@ -8,8 +8,22 @@ import {
   getEvaluation,
   clearEvaluation,
 } from "../services/evaluation/pendingEvaluation";
+import client, { MODEL } from "../services/openai";
 
 const router = express.Router();
+
+// Short reason for the log (never the answer, audio or feedback text).
+const why = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+// The model on GWDG goes to sleep when nobody uses it, and the first real
+// call after that can take up to a minute. This sends one tiny call in the
+// background so it is awake by the time the participant records. Nobody
+// waits for it; if it fails, nothing happens.
+const warmUpModel = () => {
+  client.chat.completions
+    .create({ model: MODEL, max_tokens: 1, messages: [{ role: "user", content: "hi" }] })
+    .catch((err: unknown) => console.warn(`[SESSION] model warm-up failed: ${why(err)}`));
+};
 
 /**
  * ==========================================================
@@ -66,6 +80,7 @@ router.post("/answer", async (req, res) => {
       existingAnswer &&
       existingAnswer.trustChoice
     ) {
+      console.warn(`[ERROR] s=${userData.sessionId} q=${questionIndex} save answer: answer is locked (questionnaire already done)`);
       res.status(403).json({
         error:
           "Answer is locked and cannot be modified.",
@@ -81,6 +96,7 @@ router.post("/answer", async (req, res) => {
     const pending = getEvaluation(userData.sessionId, questionIndex);
 
     if (!pending) {
+      console.warn(`[ERROR] s=${userData.sessionId} q=${questionIndex} save answer: no evaluation kept on the server (server restarted or evaluation never finished)`);
       res.status(409).json({
         error:
           "We couldn't save your recording. Please record this answer again.",
@@ -210,16 +226,15 @@ router.post("/answer", async (req, res) => {
 
     clearEvaluation(userData.sessionId, questionIndex);
 
+    console.log(`[SAVE] s=${userData.sessionId} q=${questionIndex} answer saved (recording attempt ${recordingAttempts ?? 1})`);
+
     res.json({
       success: true,
     });
 
   } catch (err: any) {
 
-    console.error(
-      "SAVE ERROR:",
-      err
-    );
+    console.error(`[ERROR] s=${req.body?.userData?.sessionId} q=${req.body?.questionIndex} save answer: ${why(err)}`);
 
     if (uploaded && filePath) {
       try {
@@ -227,10 +242,7 @@ router.post("/answer", async (req, res) => {
           .from("interview-audios")
           .remove([filePath]);
       } catch (cleanupErr) {
-        console.error(
-          "SAVE ERROR CLEANUP FAILED:",
-          cleanupErr
-        );
+        console.error(`[ERROR] s=${req.body?.userData?.sessionId} q=${req.body?.questionIndex} save answer: cleanup of uploaded audio failed: ${why(cleanupErr)}`);
       }
     }
 
@@ -265,7 +277,7 @@ router.post("/answer/feedback", async (req, res) => {
  
       trustChoice,         // Q3 — trust (1–5) ← lock gate
  
-      reengageIntent,      // Q4 — re-engage (1–5)
+      suspectedMishearing, // Q4 — suspected mishearing (1–5). Replaces the old reengageIntent question.
  
       perceivedAccuracy,    // Q5 — perceived accuracy (1–5)
  
@@ -302,7 +314,7 @@ router.post("/answer/feedback", async (req, res) => {
  
         trustChoice,
  
-        reengageIntent,
+        suspectedMishearing,
  
         perceivedAccuracy,
  
@@ -317,16 +329,15 @@ router.post("/answer/feedback", async (req, res) => {
 
     });
 
+    console.log(`[SAVE] s=${sessionId} q=${questionIndex} questionnaire saved`);
+
     res.json({
       success: true,
     });
 
   } catch (err) {
 
-    console.error(
-      "Feedback save error:",
-      err
-    );
+    console.error(`[ERROR] s=${req.body?.sessionId} q=${req.body?.questionIndex} save questionnaire: ${why(err)}`);
 
     res.status(500).json({
       error:
@@ -395,6 +406,9 @@ router.post("/start", async (req, res) => {
       return result;
     });
 
+    console.log(`[SESSION] s=${userData.sessionId} started participant=${userData.participantId} version=${assignment.version}`);
+    warmUpModel();
+
     // The assignment is NOT sent to the browser (it would reveal the
     // study conditions in dev tools). It is stored in the database.
     res.json({
@@ -403,10 +417,7 @@ router.post("/start", async (req, res) => {
 
   } catch (err) {
 
-    console.error(
-      "Failed to start session:",
-      err
-    );
+    console.error(`[ERROR] s=${req.body?.userData?.sessionId} start session: ${why(err)}`);
 
     res.status(500).json({
       error:
@@ -442,6 +453,8 @@ router.get("/resume/:sessionId", async (req, res) => {
 
     if (!session) {
 
+      console.warn(`[SESSION] s=${req.params.sessionId} resume: session not found`);
+
       res.status(404).json({
         error:
           "Session not found",
@@ -450,6 +463,9 @@ router.get("/resume/:sessionId", async (req, res) => {
       return;
 
     }
+
+    console.log(`[SESSION] s=${session.id} resumed at question ${session.currentIndex}`);
+    warmUpModel();
 
     // Remove everything that reveals the study conditions before the
     // session goes to the browser.
@@ -470,7 +486,9 @@ router.get("/resume/:sessionId", async (req, res) => {
       ),
     });
 
-  } catch {
+  } catch (err) {
+
+    console.error(`[ERROR] s=${req.params.sessionId} resume session: ${why(err)}`);
 
     res.status(500).json({
       error:
@@ -554,16 +572,15 @@ router.post("/delete", async (req, res) => {
 
     ]);
 
+    console.log(`[SESSION] s=${sessionId} deleted (participant quit or withdrew)`);
+
     res.json({
       success: true,
     });
 
   } catch (err) {
 
-    console.error(
-      "Delete failed:",
-      err
-    );
+    console.error(`[ERROR] s=${req.body?.sessionId} delete session: ${why(err)}`);
 
     res.status(500).json({
       error:
@@ -624,10 +641,7 @@ router.post("/viewed", async (req, res) => {
 
   } catch (err) {
 
-    console.error(
-      "Viewed update failed:",
-      err
-    );
+    console.error(`[ERROR] s=${req.body?.sessionId} q=${req.body?.questionIndex} save feedback viewed: ${why(err)}`);
 
     res.status(500).json({
 
@@ -679,16 +693,15 @@ router.post("/update-index", async (req, res) => {
 
     });
 
+    console.log(`[SESSION] s=${sessionId} moved on to question ${questionIndex}`);
+
     res.json({
       success: true,
     });
 
   } catch (err) {
 
-    console.error(
-      "Index update failed:",
-      err
-    );
+    console.error(`[ERROR] s=${req.body?.sessionId} update question index: ${why(err)}`);
 
     res.status(500).json({
       error:
@@ -734,16 +747,15 @@ router.post("/complete", async (req, res) => {
 
     });
 
+    console.log(`[SESSION] s=${sessionId} completed`);
+
     res.json({
       success: true,
     });
 
   } catch (err) {
 
-    console.error(
-      "Complete session error:",
-      err
-    );
+    console.error(`[ERROR] s=${req.body?.sessionId} complete session: ${why(err)}`);
 
     res.status(500).json({
       error:

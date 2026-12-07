@@ -290,6 +290,10 @@ export async function manipulateEvaluation(
   evaluation: ReferenceEvaluation,
   criterion: RubricCriterion,
   answer: string,
+  // Set by evaluate.ts: Structure and Intent run at the same time and must
+  // succeed or fail together. When the other side has failed for good,
+  // this returns true and we stop instead of starting another attempt.
+  shouldStop?: () => boolean,
 ): Promise<ManipulationResult> {
   const original = rubricOf(evaluation)[criterion];
   const direction = chooseDirection(original.status);
@@ -307,6 +311,12 @@ export async function manipulateEvaluation(
   let lastRejection = "";
 
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    // Outside the try on purpose: the catch below would otherwise treat
+    // this as a rejected attempt and just try again.
+    if (shouldStop?.()) {
+      throw new Error("Stopped because the other side failed.");
+    }
+
     try {
       const prompt = buildPrompt({
         evaluation,
