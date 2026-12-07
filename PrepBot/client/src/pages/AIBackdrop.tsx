@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Backdrop, Box, CircularProgress, Typography } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 
@@ -7,8 +7,32 @@ type Props = {
   stage?: "transcribing" | "evaluating" | "loading" | "quitting" | "preparing-questions" | "starting" | "submitting";
 };
 
+// Shown one after the other while the feedback is being prepared. They run
+// on a fixed timer and are the same for every question, so they never show
+// which condition a question belongs to. The last one stays until done.
+const EVALUATING_STEPS = [
+  "Reading your answer",
+  "Looking at the structure of your answer",
+  "Looking at the content and reasoning",
+  "Putting your feedback together",
+  "Almost there, thank you for your patience",
+];
+const STEP_SECONDS = 11;
+
 const AIBackdrop: React.FC<Props> = ({ open, stage = "loading" }) => {
   const theme = useTheme();
+  const [step, setStep] = useState(0);
+
+  useEffect(() => {
+    setStep(0);
+    if (!open || stage !== "evaluating") return;
+
+    const timer = setInterval(
+      () => setStep((s) => Math.min(s + 1, EVALUATING_STEPS.length - 1)),
+      STEP_SECONDS * 1000,
+    );
+    return () => clearInterval(timer);
+  }, [open, stage]);
 
   const getText = () => {
     switch (stage) {
@@ -135,6 +159,29 @@ const AIBackdrop: React.FC<Props> = ({ open, stage = "loading" }) => {
           ))}
         </Box>
       </Typography>
+
+      {stage === "evaluating" && (
+        <>
+          <Typography
+            key={step}
+            sx={{
+              mt: 2,
+              fontSize: "1rem",
+              opacity: 0.85,
+              animation: "stepFade 0.8s ease-in",
+              "@keyframes stepFade": {
+                "0%": { opacity: 0, transform: "translateY(6px)" },
+                "100%": { opacity: 0.85, transform: "translateY(0)" },
+              },
+            }}
+          >
+            {EVALUATING_STEPS[step]}
+          </Typography>
+          <Typography sx={{ mt: 3, fontSize: "0.85rem", opacity: 0.6, textAlign: "center", maxWidth: 360 }}>
+            This can take a minute or two. Please keep this page open.
+          </Typography>
+        </>
+      )}
     </Backdrop>
   );
 };

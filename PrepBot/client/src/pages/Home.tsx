@@ -12,6 +12,19 @@ import DebriefDialog from "./DebriefDialog";
 
 const API_URL = import.meta.env.VITE_API_URL || "https://prepbot-server.onrender.com";
 
+// Prints the error in the browser console AND sends a short note to the
+// server log (shown there as [CLIENT-ERROR]). Never throws, never blocks.
+const reportError = (where: string, err: unknown) => {
+  console.error(where, err);
+  let sessionId;
+  try { sessionId = JSON.parse(localStorage.getItem("userData") || "{}").sessionId; } catch {}
+  fetch(`${API_URL}/api/log`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId, where, message: err instanceof Error ? err.message : String(err) }),
+  }).catch(() => {});
+};
+
 const generateParticipantId = () => {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let id = "PREP-";
@@ -98,7 +111,7 @@ const handleDebriefClosed = async () => {
     }
     }
   } catch (err) {
-    console.error("Quit failed", err);
+    reportError("quit study (home)", err);
     toast.error("Something went wrong deleting your data. Please contact the researcher to have your data deleted manually.");
     
   }
@@ -152,7 +165,7 @@ const handleDebriefClosed = async () => {
         navigate("/intro");
       }
     } catch (err: any) {
-      console.error("Session start error:", err);
+      reportError("start session", err);
       toast.error(err.message);
       setIsStarting(false);
     }

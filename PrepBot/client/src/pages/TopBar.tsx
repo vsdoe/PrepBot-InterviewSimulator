@@ -11,6 +11,19 @@ import { toast } from "react-hot-toast";
 
 const API_URL = import.meta.env.VITE_API_URL || "https://prepbot-server.onrender.com";
 
+// Prints the error in the browser console AND sends a short note to the
+// server log (shown there as [CLIENT-ERROR]). Never throws, never blocks.
+const reportError = (where: string, err: unknown) => {
+  console.error(where, err);
+  let sessionId;
+  try { sessionId = JSON.parse(localStorage.getItem("userData") || "{}").sessionId; } catch {}
+  fetch(`${API_URL}/api/log`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId, where, message: err instanceof Error ? err.message : String(err) }),
+  }).catch(() => {});
+};
+
 interface TopBarProps {
   color?: string;
 }
@@ -77,7 +90,7 @@ const TopBar: React.FC<TopBarProps> = ({ color = "#07466E" }) => {
         }
       }
     } catch (err) {
-      console.error("Quit failed:", err);
+      reportError("quit study (top bar)", err);
       toast.error("Something went wrong deleting your data. Please contact the researcher to have your data deleted manually.");
           
     }

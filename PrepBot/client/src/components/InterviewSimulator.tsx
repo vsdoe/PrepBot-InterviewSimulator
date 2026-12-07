@@ -38,6 +38,19 @@ const API_URL =
   import.meta.env.VITE_API_URL || "https://prepbot-server.onrender.com";
 const TOTAL_QUESTIONS = 4;
 
+// Prints the error in the browser console AND sends a short note to the
+// server log (shown there as [CLIENT-ERROR]). Never throws, never blocks.
+const reportError = (where: string, err: unknown, questionIndex?: number) => {
+  console.error(where, err);
+  let sessionId;
+  try { sessionId = JSON.parse(localStorage.getItem("userData") || "{}").sessionId; } catch {}
+  fetch(`${API_URL}/api/log`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sessionId, questionIndex, where, message: err instanceof Error ? err.message : String(err) }),
+  }).catch(() => {});
+};
+
 const InterviewSimulator: React.FC = () => {
   const navigate = useNavigate();
   const theme = useTheme();
@@ -104,7 +117,7 @@ const InterviewSimulator: React.FC = () => {
     Q1_blameTarget:         "",
     Q2_selfCompetence:      "",
     Q3_trustChoice:         "",
-    Q4_reengageIntent:      "",
+    Q4_suspectedMishearing:      "",
     Q5_perceivedAccuracy:   "",
     Q6_feedbackAUsefulness: "",
     Q7_feedbackBUsefulness: "",
@@ -224,7 +237,7 @@ const InterviewSimulator: React.FC = () => {
               perceivedAccuracy: found.perceivedAccuracy || null,
               feedbackAUsefulness: found.feedbackAUsefulness || null,
               feedbackBUsefulness: found.feedbackBUsefulness || null,
-              reengageIntent: found.reengageIntent || null,
+              suspectedMishearing: found.suspectedMishearing || null,
               uncertaintyBuffer: found.uncertaintyBuffer || null,
               uncertaintyInfluence: found.uncertaintyInfluence || null,
 
@@ -246,7 +259,7 @@ const InterviewSimulator: React.FC = () => {
         setCurrentIndex(safeIndex);
 
       } catch (err: any) {
-        console.error("Resume failed:", err);
+        reportError("resume session", err);
         toast.error(err.message || "We couldn't restore your session. Please try again.");
       } finally {
         setIsInitialLoading(false);
@@ -316,7 +329,7 @@ autoStopTimerRef.current = setTimeout(() => {
 }, MAX_RECORDING_MS);
 
     } catch (err) {
-      console.error("Mic access error:", err);
+      reportError("microphone", err, currentIndex);
       setPopup({
         open: true,
         title: "Microphone Error",
@@ -406,6 +419,8 @@ autoStopTimerRef.current = setTimeout(() => {
 
         const resData = await fetchJSON(`${API_URL}/api/transcribe`, {
           audioBase64: base64Audio,
+          sessionId: userData.sessionId,
+          questionIndex: index,
         });
 
         if (resData?.error === "NON_ENGLISH") {
@@ -485,18 +500,15 @@ autoStopTimerRef.current = setTimeout(() => {
           question,
           answer: resData.transcript,
           questionIndex: index,
-        });
+        }, 180000);
 
-        
 
         const feedbackA = evaluation?.feedbackA || "";
         const feedbackB = evaluation?.feedbackB || "";
         const wrongExplanation = evaluation?.wrongExplanation || null;
 
         if (!feedbackA || !feedbackB) {
-          setIsLoading(false);
-          setProcessingStage("idle");
-          return;
+          throw new Error("We couldn't generate feedback for that answer. Please try recording it again.");
         }
 
         await fetchJSON(`${API_URL}/api/session/answer`, {
@@ -545,7 +557,7 @@ autoStopTimerRef.current = setTimeout(() => {
         setHighlightFeedbackButtons(true);
         setAutoStopped(false);
       } catch (err: any) {
-        console.error(err);
+        reportError("record and submit answer", err, index);
         setHighlightFeedbackButtons(false);
         toast.error(err.message || "Processing failed. Please retry.");
 
@@ -617,7 +629,7 @@ autoStopTimerRef.current = setTimeout(() => {
           }),
         });
       } catch (err) {
-        console.error("Index update failed", err);
+        reportError("update question index", err, currentIndex);
          toast.error("We couldn't save your progress to the next question. Please reload the page.");
       }
 
@@ -639,7 +651,7 @@ autoStopTimerRef.current = setTimeout(() => {
     Q1_blameTarget,
     Q2_selfCompetence,
     Q3_trustChoice,
-    Q4_reengageIntent,
+    Q4_suspectedMishearing,
     Q5_perceivedAccuracy,
     Q6_feedbackAUsefulness,
     Q7_feedbackBUsefulness,
@@ -652,7 +664,7 @@ const baseRequired = [
   Q1_blameTarget,
   Q2_selfCompetence,
   Q3_trustChoice,
-  Q4_reengageIntent,
+  Q4_suspectedMishearing,
   Q5_perceivedAccuracy,
   Q6_feedbackAUsefulness,
   Q7_feedbackBUsefulness,
@@ -676,7 +688,7 @@ if (baseRequired.some((v) => !v) || (q9Required && !q9Influence)) {
   blameTarget: Number(Q1_blameTarget),
   selfCompetence: Number(Q2_selfCompetence),
   trustChoice: Number(Q3_trustChoice),
-  reengageIntent: Number(Q4_reengageIntent),
+  suspectedMishearing: Number(Q4_suspectedMishearing),
 
   perceivedAccuracy: Number(Q5_perceivedAccuracy),
   feedbackAUsefulness: Number(Q6_feedbackAUsefulness),
@@ -713,7 +725,7 @@ if (baseRequired.some((v) => !v) || (q9Required && !q9Influence)) {
   toast.success("Feedback submitted successfully");
 
     } catch (err: any) {
-      console.error("Feedback save failed:", err);
+      reportError("save questionnaire", err, currentIndex);
       toast.error(err.message || "Failed to save feedback");
 
     } finally {
@@ -778,7 +790,7 @@ if (baseRequired.some((v) => !v) || (q9Required && !q9Influence)) {
           setShowDebriefing(true);
 
         } catch (err) {
-          console.error(err);
+          reportError("complete session", err);
           toast.error("We couldn't finish your interview. Please try again.");
           setGlobalStage(null);
         }
@@ -830,7 +842,7 @@ if (baseRequired.some((v) => !v) || (q9Required && !q9Influence)) {
         return;
       }
     } catch (err) {
-      console.error(err);
+      reportError("save feedback viewed", err, currentIndex);
       toast.error("We couldn't save that you viewed this feedback. Please reload the page.");
     }
   };
@@ -1155,7 +1167,7 @@ if (baseRequired.some((v) => !v) || (q9Required && !q9Influence)) {
                         Q1_blameTarget:         "",
                         Q2_selfCompetence:      "",
                         Q3_trustChoice:         "",
-                        Q4_reengageIntent:      "",
+                        Q4_suspectedMishearing:      "",
                         Q5_perceivedAccuracy:   "",
                         Q6_feedbackAUsefulness: "",
                         Q7_feedbackBUsefulness: "",
@@ -1392,17 +1404,28 @@ if (baseRequired.some((v) => !v) || (q9Required && !q9Influence)) {
                         scrollbarWidth: "none",
                       }}
                     >
-                      {/* Q1 — Attribution */}
+                      {/* Order (fixed for every question): trust, accuracy, confidence, blame, suspected mishearing, usefulness A and B. */}
                       {[
                         {
-                          label: "If you had concerns about the feedback, where do you think those concerns would most likely come from?",
-                          key: "Q1_blameTarget",
+                          label: "How much do you trust the feedback provided for this question?",
+                          key: "Q3_trustChoice",
                           options: [
-                            { value: "1", label: "Definitely my answer" },
-                            { value: "2", label: "Probably my answer" },
-                            { value: "3", label: "Not sure" },
-                            { value: "4", label: "Probably the AI evaluation" },
-                            { value: "5", label: "Definitely the AI evaluation" },
+                            { value: "1", label: "Not at all" },
+                            { value: "2", label: "Slightly" },
+                            { value: "3", label: "Moderately" },
+                            { value: "4", label: "Quite a lot" },
+                            { value: "5", label: "Completely" },
+                          ],
+                        },
+                        {
+                          label: "To what extent do you believe the feedback accurately reflected your answer?",
+                          key: "Q5_perceivedAccuracy",
+                          options: [
+                            { value: "1", label: "Not at all" },
+                            { value: "2", label: "Slightly" },
+                            { value: "3", label: "Moderately" },
+                            { value: "4", label: "Mostly" },
+                            { value: "5", label: "Completely" },
                           ],
                         },
                         {
@@ -1417,36 +1440,25 @@ if (baseRequired.some((v) => !v) || (q9Required && !q9Influence)) {
                           ],
                         },
                         {
-                          label: "How much do you trust the feedback provided for this question?",
-                          key: "Q3_trustChoice",
+                          label: "If you had concerns about the feedback, where do you think those concerns would most likely come from?",
+                          key: "Q1_blameTarget",
                           options: [
-                            { value: "1", label: "Not at all" },
-                            { value: "2", label: "Slightly" },
-                            { value: "3", label: "Moderately" },
-                            { value: "4", label: "Quite a lot" },
-                            { value: "5", label: "Completely" },
+                            { value: "1", label: "Definitely my answer" },
+                            { value: "2", label: "Probably my answer" },
+                            { value: "3", label: "Not sure" },
+                            { value: "4", label: "Probably the AI evaluation" },
+                            { value: "5", label: "Definitely the AI evaluation" },
                           ],
                         },
                         {
-                          label: "Based on this experience, how likely would you be to use an AI interview coaching tool like this again?",
-                          key: "Q4_reengageIntent",
+                          label: "How likely do you think it is that the system misheard or mis-transcribed parts of your answer?",
+                          key: "Q4_suspectedMishearing",
                           options: [
-                            { value: "1", label: "Definitely not" },
-                            { value: "2", label: "Probably not" },
-                            { value: "3", label: "Unsure" },
-                            { value: "4", label: "Probably yes" },
-                            { value: "5", label: "Definitely yes" },
-                          ],
-                        },
-                        {
-                          label: "To what extent do you believe the feedback accurately reflected your answer?",
-                          key: "Q5_perceivedAccuracy",
-                          options: [
-                            { value: "1", label: "Not at all" },
-                            { value: "2", label: "Slightly" },
-                            { value: "3", label: "Moderately" },
-                            { value: "4", label: "Mostly" },
-                            { value: "5", label: "Completely" },
+                            { value: "1", label: "Very unlikely" },
+                            { value: "2", label: "Unlikely" },
+                            { value: "3", label: "Not sure" },
+                            { value: "4", label: "Likely" },
+                            { value: "5", label: "Very likely" },
                           ],
                         },
                         {
@@ -1634,7 +1646,7 @@ if (baseRequired.some((v) => !v) || (q9Required && !q9Influence)) {
                         rqAnswers.Q1_blameTarget,
                         rqAnswers.Q2_selfCompetence,
                         rqAnswers.Q3_trustChoice,
-                        rqAnswers.Q4_reengageIntent,
+                        rqAnswers.Q4_suspectedMishearing,
                         rqAnswers.Q5_perceivedAccuracy,
                         rqAnswers.Q6_feedbackAUsefulness,
                         rqAnswers.Q7_feedbackBUsefulness,
